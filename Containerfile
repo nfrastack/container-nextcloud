@@ -24,22 +24,23 @@ ARG \
     DLIB_VERSION="v20.0.1" \
     DLIB_REPO_URL="https://github.com/davisking/dlib" \
     PDLIB_VERSION="v1.1.0" \
-    PDLIB_REPO_URL="https://github.com/goodspb/pdlib"
-
-COPY CHANGELOG.md /usr/src/container/CHANGELOG.md
-COPY LICENSE /usr/src/container/LICENSE
-COPY README.md /usr/src/container/README.md
+    PDLIB_REPO_URL="https://github.com/goodspb/pdlib" \
+ \
+    GIT_SHA
+COPY CHANGELOG.md LICENSE README.md build-rules /usr/src/container/
 
 ENV \
     IMAGE_NAME="nfrastack/nextcloud" \
     IMAGE_REPO_URL="https://github.com/nfrastack/container-nextcloud/"
 
 RUN echo "" && \
+    set -a && \
     BUILD_ENV=" \
                 30-nextcloud/NEXTCLOUD_USER=[env:NGINX_USER] \
                 30-nextcloud/NEXTCLOUD_GROUP=[env:NGINX_GROUP] \
                 10-nginx/NGINX_SITE_ENABLED=nextcloud \
                 10-nginx/NGINX_SITE_NEXTCLOUD_WEBROOT=/www/nextcloud \
+                10-nginx/NGINX_SITE_NEXTCLOUD_ENABLE_LOG_ROBOTS=FALSE \
                 10-nginx/NGINX_SITE_NEXTCLOUD_HEADER_01_NAME='Referrer-Policy' \
                 10-nginx/NGINX_SITE_NEXTCLOUD_HEADER_01_VALUE='no-referrer' \
                 10-nginx/NGINX_SITE_NEXTCLOUD_HEADER_01_FLAG='always' \
@@ -87,6 +88,7 @@ RUN echo "" && \
               " \
               && \
     DLIB_BUILD_DEPS_ALPINE=" \
+                                curl \
                                 build-base \
                                 cmake \
                                 ffmpeg-dev \
@@ -100,7 +102,11 @@ RUN echo "" && \
                             " \
                             && \
     PDLIB_BUILD_DEPS_ALPINE=" \
+                                autoconf \
+                                grep \
                                 php$(php-ext info base_alt)-dev \
+                                pkgconf \
+                                sed \
                             " \
                             && \
     NEXTCLOUD_RUN_DEPS_ALPINE=" \
@@ -134,20 +140,17 @@ RUN echo "" && \
                                 zlib \
                               " \
                               && \
-    \
-    source /container/base/functions/container/build && \
-    container_build_log image && \
-    create_user nextcloud 1000 nextcloud 1000 && \
-    add_user_group nextcloud www-data && \
-    package update && \
-    package upgrade && \
-    package install \
+    nfx build log image && \
+    nfx user add --uid 1000 --gid 1000 --group nextcloud --groups www-data --home /dev/null --shell /sbin/nologin nextcloud && \
+    nfx package update && \
+    nfx package upgrade && \
+    nfx package install \
                         DLIB_BUILD_DEPS \
                         NEXTCLOUD_RUN_DEPS \
                         PDLIB_BUILD_DEPS \
                     && \
-    \
-    clone_git_repo "${DLIB_REPO_URL}" "${DLIB_VERSION}" && \
+    nfx build repo clone "${DLIB_REPO_URL}" "${DLIB_VERSION}" /usr/src/dlib && \
+    cd /usr/src/dlib && \
     cmake \
             -B build \
             -G Ninja \
@@ -157,42 +160,39 @@ RUN echo "" && \
             && \
     cmake --build build && \
     cmake --install build && \
-    container_build_log add "Dlib" "${DLIB_VERSION}" "${DLIB_REPO_URL}" && \
-    \
-    clone_git_repo ${PDLIB_REPO_URL} "${PDLIB_VERSION}" && \
-    phpize${PHP_BASE/./} && \
+    nfx build log add "Dlib" "${DLIB_VERSION}" "${DLIB_REPO_URL}" && \
+    nfx build repo clone ${PDLIB_REPO_URL} "${PDLIB_VERSION}" /usr/src/pdlib && \
+    cd /usr/src/pdlib && \
+    phpize && \
     ./configure \
                 --prefix=/usr \
-                --with-php-config=php-config$(php-ext info base_alt) \
+                --with-php-config=php-config \
                 && \
     make -j $(nproc) && \
     make install && \
     echo "extension=pdlib" > "$(php-ext info modules_path)"/pdlib.ini && \
     echo ";priority=20" >> "$(php-ext info modules_path)"/pdlib.ini && \
-    container_build_log add "Pdlib" "${PDLIB_VERSION}" "${PDLIB_REPO_URL}" && \
+    nfx build log add "Pdlib" "${PDLIB_VERSION}" "${PDLIB_REPO_URL}" && \
+    PHP_MODULE_ENABLE_PDLIB=FALSE php-ext install core && \
     php-ext prepare && \
-    php-ext reset && \
     php-ext enable core && \
-    if [[ "${NEXTCLOUD_VERSION}" =~ beta|pre|rc ]]; then \
-        nrp=prer ; \
-    else \
-        nrp=r ; \
-    fi ; \
+    case "${NEXTCLOUD_VERSION}" in \
+        *beta*|*pre*|*rc*) nrp=prer ;; \
+        *) nrp=r ;; \
+    esac && \
     mkdir -p /container/data/nextcloud/install/custom-apps && \
     curl -sSL https://download.nextcloud.com/server/${nrp}eleases/nextcloud-${NEXTCLOUD_VERSION}.tar.bz2 | tar xvfj - --strip 1 -C /container/data/nextcloud/install && \
-    chown -R "${NGINX_USER}":"${NGINX_GROUP}" /container/data/nextcloud/install && \
-    container_build_log add "Nextcloud" "${NEXTCLOUD_VERSION}" "download.nextcloud.com" && \
-    \
+    nfx build log add "Nextcloud" "${NEXTCLOUD_VERSION}" "download.nextcloud.com" && \
     mkdir -p /opt/notify_push/bin/ && \
-    chown -R "${NGINX_USER}":"${NGINX_GROUP}" /opt/notify_push && \
-    curl -sSL "${NEXTCLOUD_FILES_BACKEND_REPO_URL}"/releases/download/${NEXTCLOUD_FILES_BACKEND_VERSION}/notify_push-$(container_info arch)-unknown-linux-musl -o /opt/notify_push/bin/notify_push && \
+    curl -sSL "${NEXTCLOUD_FILES_BACKEND_REPO_URL}"/releases/download/${NEXTCLOUD_FILES_BACKEND_VERSION}/notify_push-$(nfx info arch)-unknown-linux-musl -o /opt/notify_push/bin/notify_push && \
     chmod +x /opt/notify_push/bin/notify_push && \
-    container_build_log add "Notify Push" "${NEXTCLOUD_FILES_BACKEND_VERSION}" "${NEXTCLOUD_FILES_BACKEND_REPO_URL}" && \
-    \
-    package remove \
+    nfx build log add "Notify Push" "${NEXTCLOUD_FILES_BACKEND_VERSION}" "${NEXTCLOUD_FILES_BACKEND_REPO_URL}" && \
+    nfx package remove \
                     DLIB_BUILD_DEPS \
                     PDLIB_BUILD_DEPS \
                     && \
-    package cleanup
+    nfx package cleanup && \
+    nfx build sbom snapshot
 
 COPY rootfs /
+

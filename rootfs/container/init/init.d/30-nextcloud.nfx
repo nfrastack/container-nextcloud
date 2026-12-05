@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[init]
+name = 30-nextcloud
+manifest_version = 1
+run = sequential
+
+[step.check_databases_secrets]
+op = transform_var
+from = file
+vars = ADMIN_PASS,ADMIN_USER,DB_HOST,DB_NAME,DB_PASS,DB_PORT,DB_USER,MONITORING_APPLICATION_TOKEN
+on-fail = exit
+
+[step.resolve_build_env]
+op = transform_var
+from = env
+vars = NEXTCLOUD_USER,NEXTCLOUD_GROUP
+on-fail = warn
+
+[step.check_databases]
+op = call
+func = nextcloud_check_databases
+on-fail = exit
+
+[step.bootstrap_webroot]
+op = call
+func = nextcloud_bootstrap_webroot
+on-fail = exit
+
+[step.configure_data_directories]
+op = call
+func = nextcloud_configure_data_directories
+on-fail = exit
+
+[step.configure_logging]
+op = call
+func = nextcloud_configure_logging
+on-fail = exit
+
+[step.configure_fail2ban]
+[if:CONTAINER_ENABLE_FIREWALL=true]
+[if:CONTAINER_ENABLE_FAIL2BAN=true]
+op = call
+func = nextcloud_configure_fail2ban
+on-fail = warn
+
+[step.install_application]
+op = call
+func = nextcloud_install_application
+on-fail = exit
+
+[step.create_configuration]
+op = call
+func = nextcloud_create_configuration
+on-fail = exit
+
+[step.configure_application_settings]
+op = call
+func = nextcloud_configure_application_settings
+on-fail = exit
+
+[step.custom_files]
+op = custom_files
+src = ${CONTAINER_CUSTOM_PATH}
+dest = ${NEXTCLOUD_WEBROOT}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+on-fail = warn
+
+[step.custom_scripts]
+op = custom_scripts
+dir = ${CONTAINER_CUSTOM_SCRIPTS_PATH}
+on-fail = warn

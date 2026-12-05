@@ -1,0 +1,931 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[func.nextcloud_check_databases]
+
+[func.nextcloud_check_databases.body.family-sqlite]
+[if:${DB_TYPE,,}=sqlite*]
+op = env
+set = DB_TYPE=sqlite3
+set = _nc_db_family=sqlite
+
+[func.nextcloud_check_databases.body.family-mysql]
+[if:${DB_TYPE,,}=mysql]
+op = env
+set = _nc_db_family=mysql
+
+[func.nextcloud_check_databases.body.family-mariadb]
+[if:${DB_TYPE,,}=mariadb]
+op = env
+set = _nc_db_family=mysql
+
+[func.nextcloud_check_databases.body.family-postgres]
+[if:${DB_TYPE,,}=postgres*]
+op = env
+set = _nc_db_family=pgsql
+
+[func.nextcloud_check_databases.body.unknown-type-message]
+[if:_nc_db_family=]
+op = message
+level = error
+text = Unknown DB_TYPE Variable - Exiting
+
+[func.nextcloud_check_databases.body.unknown-type-fail]
+[if:_nc_db_family=]
+op = require
+var = _nc_db_family
+message = Unknown DB_TYPE Variable - Exiting
+on-fail = exit
+
+[func.nextcloud_check_databases.body.require-db-host]
+[if:_nc_db_family!=sqlite]
+op = require
+var = DB_HOST
+message = DB_HOST is required for ${DB_TYPE} databases
+on-fail = exit
+
+[func.nextcloud_check_databases.body.require-db-name]
+[if:_nc_db_family!=sqlite]
+op = require
+var = DB_NAME
+message = DB_NAME is required for ${DB_TYPE} databases
+on-fail = exit
+
+[func.nextcloud_check_databases.body.require-db-user]
+[if:_nc_db_family!=sqlite]
+op = require
+var = DB_USER
+message = DB_USER is required for ${DB_TYPE} databases
+on-fail = exit
+
+[func.nextcloud_check_databases.body.sqlite-options]
+[if:_nc_db_family=sqlite]
+op = env
+set = install_options=--database-name ${SQLITE_DATABASE}
+
+[func.nextcloud_check_databases.body.mysql-port]
+[if:_nc_db_family=mysql]
+op = env
+set = DB_PORT=${DB_PORT:-3306}
+
+[func.nextcloud_check_databases.body.mysql-options]
+[if:_nc_db_family=mysql]
+op = env
+set = install_options=--database=mysql --database-host=${DB_HOST} --database-name=${DB_NAME} --database-user=${DB_USER} --database-pass=${DB_PASS} --database-table-space=${DB_PREFIX} --database-port=${DB_PORT}
+
+[func.nextcloud_check_databases.body.mysql-wait]
+[if:_nc_db_family=mysql]
+op = wait
+type = mysql
+host = ${DB_HOST}
+port = ${DB_PORT}
+user = ${DB_USER}
+pass = ${DB_PASS}
+timeout = 60s
+on-fail = exit
+
+[func.nextcloud_check_databases.body.pgsql-port]
+[if:_nc_db_family=pgsql]
+op = env
+set = DB_PORT=${DB_PORT:-5432}
+
+[func.nextcloud_check_databases.body.pgsql-options]
+[if:_nc_db_family=pgsql]
+op = env
+set = install_options=--database=pgsql --database-host=${DB_HOST} --database-name=${DB_NAME} --database-user=${DB_USER} --database-pass=${DB_PASS} --database-table-space=${DB_PREFIX} --database-port=${DB_PORT}
+
+[func.nextcloud_check_databases.body.pgsql-wait]
+[if:_nc_db_family=pgsql]
+op = wait
+type = pgsql
+host = ${DB_HOST}
+port = ${DB_PORT}
+user = ${DB_USER}
+timeout = 60s
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot]
+
+[func.nextcloud_bootstrap_webroot.body.dirs-root]
+op = create_folder
+path = ${NEXTCLOUD_WEBROOT}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot.body.sync]
+op = exec
+command = rsync -a --delete --exclude /config/ --exclude /data/ --exclude /custom-apps/ --exclude /themes/ /container/data/nextcloud/install/ ${NEXTCLOUD_WEBROOT%/}/
+timeout = 300s
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot.body.dirs]
+op = create_folder
+path = ${NEXTCLOUD_WEBROOT%/}/config,${NEXTCLOUD_WEBROOT%/}/custom-apps,${NEXTCLOUD_WEBROOT%/}/data,${NEXTCLOUD_WEBROOT%/}/themes
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot.body.seed-config]
+op = exec
+command = rsync -a --ignore-existing /container/data/nextcloud/install/config/ ${NEXTCLOUD_WEBROOT%/}/config/
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_bootstrap_webroot.body.seed-themes]
+op = exec
+command = rsync -a --ignore-existing /container/data/nextcloud/install/themes/ ${NEXTCLOUD_WEBROOT%/}/themes/
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_bootstrap_webroot.body.custom-apps-normalize]
+op = env
+set = _nc_custom_apps=${NEXTCLOUD_WEBROOT%/}/custom-apps
+
+[func.nextcloud_bootstrap_webroot.body.custom-apps-remove]
+[if:APP_PATH!=${_nc_custom_apps}]
+op = remove
+path = ${NEXTCLOUD_WEBROOT%/}/custom-apps
+recursive = true
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot.body.custom-apps-link]
+[if:APP_PATH!=${_nc_custom_apps}]
+op = symlink
+src = ${APP_PATH}
+dest = ${NEXTCLOUD_WEBROOT%/}/custom-apps
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot.body.app-path-dir]
+op = create_folder
+path = ${APP_PATH}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.nextcloud_bootstrap_webroot.body.seed-apps]
+op = exec
+command = rsync -a --ignore-existing /container/data/nextcloud/install/custom-apps/ ${APP_PATH%/}/
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_bootstrap_webroot.body.permissions]
+[if:CONTAINER_ROOTLESS!=true]
+op = exec
+command = chown -R ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP} ${NEXTCLOUD_WEBROOT%/} ${APP_PATH%/}
+timeout = 300s
+on-fail = warn
+
+[func.nextcloud_configure_data_directories]
+
+[func.nextcloud_configure_data_directories.body.dirs]
+op = create_folder
+path = ${DATA_PATH},${APP_PATH},${CACHE_PATH},${LOG_PATH},${SKELETON_PATH},${TEMP_PATH},${USERDATA_PATH}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.nextcloud_configure_data_directories.body.reset-perms]
+[if:ENABLE_RESET_PERMISSIONS_DATA=true]
+op = exec
+command = chown -R ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP} ${USERDATA_PATH}
+timeout = 300s
+on-fail = warn
+
+[func.nextcloud_configure_logging]
+
+[func.nextcloud_configure_logging.body.dir]
+op = create_folder
+path = ${LOG_PATH}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.nextcloud_configure_logging.body.touch-log]
+op = touch
+file = ${LOG_PATH%/}/${LOG_FILE}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+on-fail = warn
+
+[func.nextcloud_configure_logging.body.touch-audit]
+op = touch
+file = ${LOG_PATH%/}/${LOG_FILE_AUDIT}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+on-fail = warn
+
+[func.nextcloud_configure_logging.body.touch-flow]
+op = touch
+file = ${LOG_PATH%/}/${LOG_FILE_FLOW}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+on-fail = warn
+
+[func.nextcloud_configure_logging.body.logrotate-main]
+op = exec
+command = nfx log rotate --register --name nextcloud --path ${LOG_PATH%/}/${LOG_FILE} --user ${NEXTCLOUD_USER} --group ${NEXTCLOUD_GROUP}
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_logging.body.logrotate-audit]
+op = exec
+command = nfx log rotate --register --name nextcloud-audit --path ${LOG_PATH%/}/${LOG_FILE_AUDIT} --user ${NEXTCLOUD_USER} --group ${NEXTCLOUD_GROUP}
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_logging.body.logrotate-flow]
+op = exec
+command = nfx log rotate --register --name nextcloud-flow --path ${LOG_PATH%/}/${LOG_FILE_FLOW} --user ${NEXTCLOUD_USER} --group ${NEXTCLOUD_GROUP}
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_fail2ban]
+
+[func.nextcloud_configure_fail2ban.body.message]
+op = message
+level = debug
+text = Fail2Ban: Adding Jail - Nextcloud
+
+[func.nextcloud_configure_fail2ban.body.jail]
+[if:FAIL2BAN_CONFIG_PATH!=]
+op = write_file
+file = ${FAIL2BAN_CONFIG_PATH%/}/jail.d/nextcloud.conf
+owner = root:root
+mode = 644
+text = [nextcloud]
+text = backend = auto
+text = enabled = true
+text = port = 80,443
+text = protocol = tcp
+text = filter = nextcloud
+text = maxretry = ${FAIL2BAN_MAX_RETRY}
+text = bantime = ${FAIL2BAN_TIME_BAN}
+text = findtime = ${FAIL2BAN_TIME_FIND}
+text = logpath = ${LOG_PATH%/}/${LOG_FILE}
+on-fail = warn
+
+[func.nextcloud_install_application]
+
+[func.nextcloud_install_application.body.image-version]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php image-version
+capture = NEXTCLOUD_VERSION
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.installed-version]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php installed-version
+capture = installed_version
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.installed-version-default]
+[if:installed_version=]
+op = env
+set = installed_version=0.0.0~unknown
+
+[func.nextcloud_install_application.body.version-notice]
+op = message
+level = notice
+text = Nextcloud installed version: ${installed_version} | Image version: ${NEXTCLOUD_VERSION}
+
+[func.nextcloud_install_application.body.timezone]
+op = env
+set = TZ=${TIMEZONE}
+
+[func.nextcloud_install_application.body.migrated-timestamp]
+[if:file:${USERDATA_PATH%/}/.version=missing]
+op = exec
+command = date +"%Y-%m-%d %H:%M:%S %Z"
+capture = _nc_migrated_on
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.migrated-version]
+[if:file:${USERDATA_PATH%/}/.version=missing]
+op = write_file
+file = ${USERDATA_PATH%/}/.version
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 644
+append = true
+text = ${NEXTCLOUD_VERSION} migrated from existing install on ${_nc_migrated_on}
+on-fail = warn
+
+[func.nextcloud_install_application.body.release-installed-var]
+op = env
+set = NCC_VER=${installed_version}
+
+[func.nextcloud_install_application.body.release-installed]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php release
+capture = installed_release
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.release-image-var]
+op = env
+set = NCC_VER=${NEXTCLOUD_VERSION}
+
+[func.nextcloud_install_application.body.release-image]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php release
+capture = image_release
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.downgrade-compare-var]
+op = env
+set = NCC_VER1=${installed_release}
+set = NCC_VER2=${image_release}
+
+[func.nextcloud_install_application.body.downgrade-compare]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php version-gt
+capture = _nc_installed_higher
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.downgrade-error-message]
+[if:_nc_installed_higher=1]
+op = message
+level = error
+text = Can't start Nextcloud because the version of the data (${installed_version}) is higher than the docker image version (${NEXTCLOUD_VERSION}) and downgrading is not supported. Are you sure you have pulled the newest image version?
+
+[func.nextcloud_install_application.body.downgrade-error-exit]
+[if:_nc_installed_higher=1]
+op = require
+var = _nc_downgrade_guard
+message = Can't start Nextcloud because the version of the data (${installed_version}) is higher than the docker image version (${NEXTCLOUD_VERSION}) and downgrading is not supported.
+on-fail = exit
+
+[func.nextcloud_install_application.body.upgrade-compare-var]
+op = env
+set = NCC_VER1=${NEXTCLOUD_VERSION}
+set = NCC_VER2=${installed_version}
+
+[func.nextcloud_install_application.body.upgrade-compare]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php version-gt
+capture = _nc_upgrade_needed
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-applist-pre]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ app:list
+capture = NCC_PRE
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-notice]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = message
+level = notice
+text = Upgrading Nextcloud to ${NEXTCLOUD_VERSION} from ${installed_version}
+
+[func.nextcloud_install_application.body.upgrade-run]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ upgrade
+timeout = 900s
+on-fail = exit
+
+[func.nextcloud_install_application.body.upgrade-indices]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ db:add-missing-indices
+timeout = 300s
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-applist-post]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ app:list
+capture = NCC_POST
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-completed]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = message
+level = notice
+text = Nextcloud upgrade to ${NEXTCLOUD_VERSION} completed
+
+[func.nextcloud_install_application.body.upgrade-disabled-apps]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php applist-diff
+capture = disabled_apps
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-disabled-warn]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+[if:disabled_apps!=]
+op = message
+level = warn
+text = The following apps have been disabled:
+
+[func.nextcloud_install_application.body.upgrade-disabled-list]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+[if:disabled_apps!=]
+op = message
+level = warn
+text = ${disabled_apps}
+
+[func.nextcloud_install_application.body.upgrade-disabled-version]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+[if:disabled_apps!=]
+op = write_file
+file = ${USERDATA_PATH%/}/.version
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 644
+append = true
+text = ${disabled_apps}
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-timestamp]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+command = date +"%Y-%m-%d %H:%M:%S %Z"
+capture = _nc_upgraded_on
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.upgrade-version-line]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = env
+set = NCC_LINE=${NEXTCLOUD_VERSION} automatically upgraded on ${_nc_upgraded_on}
+
+[func.nextcloud_install_application.body.upgrade-version-prepend]
+[if:ENABLE_AUTO_UPGRADE=true]
+[if:_nc_upgrade_needed=1]
+[if:installed_version!=0.0.0~unknown]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php prepend-version
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.new-install-notice]
+[if:file:${CONFIG_FILE}=missing]
+op = message
+level = warn
+text = New Installation Detected
+
+[func.nextcloud_install_application.body.require-admin-user]
+[if:file:${CONFIG_FILE}=missing]
+op = require
+var = ADMIN_USER
+message = ADMIN_USER is required for a new Nextcloud installation
+on-fail = exit
+
+[func.nextcloud_install_application.body.require-admin-pass]
+[if:file:${CONFIG_FILE}=missing]
+op = require
+var = ADMIN_PASS
+message = ADMIN_PASS is required for a new Nextcloud installation
+on-fail = exit
+
+[func.nextcloud_install_application.body.instanceid-random]
+[if:file:${CONFIG_FILE}=missing]
+op = random
+var = _nc_instance_rand
+length = 5
+
+[func.nextcloud_install_application.body.instanceid]
+[if:file:${CONFIG_FILE}=missing]
+op = env
+set = instanceid=nc${_nc_instance_rand}
+
+[func.nextcloud_install_application.body.new-config]
+[if:file:${CONFIG_FILE}=missing]
+op = write_file
+file = ${CONFIG_FILE}
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 644
+text = <?php
+text = $$CONFIG = array (
+text =   'instanceid' => '${instanceid}',
+text =   'datadirectory' => '${USERDATA_PATH}',
+text =
+text =   "apps_paths" => array (
+text =       0 => array (
+text =               "path"     => "${NEXTCLOUD_WEBROOT}/apps",
+text =               "url"      => "/apps",
+text =               "writable" => false,
+text =       ),
+text =       1 => array (
+text =               "path"     => "${APP_PATH}",
+text =               "url"      => "/custom-apps",
+text =               "writable" => true,
+text =       ),
+text =   ),
+text = );
+text = ?>
+on-fail = exit
+
+[func.nextcloud_install_application.body.new-install-start-notice]
+[if:file:${CONFIG_FILE}=missing]
+op = message
+level = warn
+text = Starting automatic configuration for Nextcloud version ${NEXTCLOUD_VERSION}
+
+[func.nextcloud_install_application.body.can-install]
+[if:file:${CONFIG_FILE}=missing]
+op = touch
+file = ${NEXTCLOUD_WEBROOT%/}/config/CAN_INSTALL
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+on-fail = warn
+
+[func.nextcloud_install_application.body.maintenance-install]
+[if:file:${CONFIG_FILE}=missing]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ maintenance:install -n -q --admin-user "${ADMIN_USER}" --admin-pass "${ADMIN_PASS}" --data-dir="${USERDATA_PATH}" ${install_options}
+timeout = 900s
+on-fail = exit
+
+[func.nextcloud_install_application.body.remove-can-install]
+[if:file:${CONFIG_FILE}=missing]
+op = remove
+path = ${NEXTCLOUD_WEBROOT%/}/config/CAN_INSTALL
+on-fail = warn
+
+[func.nextcloud_install_application.body.new-install-finished]
+[if:file:${CONFIG_FILE}=missing]
+op = message
+level = notice
+text = Automatic configuration finished.
+
+[func.nextcloud_install_application.body.disable-firstrunwizard]
+[if:file:${CONFIG_FILE}=missing]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ app:disable firstrunwizard
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_install_application.body.new-install-timestamp]
+[if:file:${CONFIG_FILE}=missing]
+op = exec
+command = date +"%Y-%m-%d %H:%M:%S %Z"
+capture = _nc_first_installed_on
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_install_application.body.new-install-version]
+[if:file:${CONFIG_FILE}=missing]
+op = write_file
+file = ${USERDATA_PATH%/}/.version
+owner = ${NEXTCLOUD_USER}:${NEXTCLOUD_GROUP}
+mode = 644
+append = true
+text = ${NEXTCLOUD_VERSION} first installed on ${_nc_first_installed_on}
+on-fail = warn
+
+[func.nextcloud_create_configuration]
+
+[func.nextcloud_create_configuration.body.merge]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php config-merge
+timeout = 120s
+on-fail = exit
+
+[func.nextcloud_configure_application_settings]
+
+[func.nextcloud_configure_application_settings.body.nginx-client-body-timeout]
+[if:NGINX_CLIENT_BODY_TIMEOUT=]
+[if:file:${NGINX_CONFIG_PATH%/}/server.conf.d/http/timeouts.conf=exists]
+op = exec
+command = sed -i "s|^\(\s*client_body_timeout\s\+\)[^;]\+;|\1300s;|" ${NGINX_CONFIG_PATH%/}/server.conf.d/http/timeouts.conf
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.nginx-client-body-buffer]
+[if:NGINX_CLIENT_BODY_BUFFER_SIZE=]
+[if:file:${NGINX_CONFIG_PATH%/}/server.conf.d/http/client.conf=exists]
+op = exec
+command = sed -i "s|^\(\s*client_body_buffer_size\s\+\)[^;]\+;|\1512k;|" ${NGINX_CONFIG_PATH%/}/server.conf.d/http/client.conf
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.nginx-fastcgi-buffers]
+[if:NGINX_FASTCGI_BUFFERS=]
+[if:file:${NGINX_CONFIG_PATH%/}/server.conf.d/http/fastcgi_buffers.conf=exists]
+op = exec
+command = sed -i "s|^\(\s*fastcgi_buffers\s\+\)[^;]\+;|\164 4k;|" ${NGINX_CONFIG_PATH%/}/server.conf.d/http/fastcgi_buffers.conf
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.nginx-keepalive]
+[if:NGINX_KEEP_ALIVE_TIMEOUT=]
+[if:file:${NGINX_CONFIG_PATH%/}/server.conf.d/http/keepalive.conf=exists]
+op = exec
+command = sed -i "s|^\(\s*keepalive_timeout\s\+\)[^;]\+;|\1600s;|" ${NGINX_CONFIG_PATH%/}/server.conf.d/http/keepalive.conf
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.nginx-send-timeout]
+[if:NGINX_SEND_TIMEOUT=]
+[if:file:${NGINX_CONFIG_PATH%/}/server.conf.d/http/timeouts.conf=exists]
+op = exec
+command = sed -i "s|^\(\s*send_timeout\s\+\)[^;]\+;|\1600s;|" ${NGINX_CONFIG_PATH%/}/server.conf.d/http/timeouts.conf
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.mime-mjs]
+[if:file:${NGINX_CONFIG_PATH%/}/server.conf.d/mime.types=exists]
+op = exec
+command = php /container/data/nextcloud/nfx-helper.php ensure-mjs ${NGINX_CONFIG_PATH%/}/server.conf.d/mime.types
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.scheduling-ajax]
+[if:CONTAINER_ENABLE_SCHEDULING=false]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ background:ajax
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.cron-dir]
+[if:CONTAINER_ENABLE_SCHEDULING=true]
+op = create_folder
+path = /container/cron
+owner = root:root
+mode = 755
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.cron-file]
+[if:CONTAINER_ENABLE_SCHEDULING=true]
+op = write_file
+file = /container/cron/nextcloud
+owner = root:root
+mode = 644
+text = */${CRON_PERIOD} * * * * nfx exec run --output /dev/null --quiet -- nfx exec as ${NEXTCLOUD_USER} php -d memory_limit=${PHP_MEMORY_LIMIT} -f ${NEXTCLOUD_WEBROOT%/}/cron.php
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.scheduling-cron]
+[if:CONTAINER_ENABLE_SCHEDULING=true]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ background:cron
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.maintenance-window-enable]
+[if:CONTAINER_ENABLE_SCHEDULING=true]
+[if:ENABLE_MAINTENANCE_WINDOW=true]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:system:set maintenance_window_start --value=${MAINTENANCE_WINDOW_START_HOUR} --type=integer
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.maintenance-window-disable-debug]
+[if:CONTAINER_ENABLE_SCHEDULING=true]
+[if:ENABLE_MAINTENANCE_WINDOW=false]
+op = message
+level = debug
+text = Disabling Maintenance Window
+
+[func.nextcloud_configure_application_settings.body.maintenance-window-disable]
+[if:CONTAINER_ENABLE_SCHEDULING=true]
+[if:ENABLE_MAINTENANCE_WINDOW=false]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:system:set maintenance_window_start --value=100 --type=integer
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.admin-audit-logfile]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:app:set admin_audit logfile --value=${LOG_PATH%/}/${LOG_FILE_AUDIT}
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.trusted-domains]
+op = loop
+from = list:${TRUSTED_DOMAINS}
+item = DOMAIN
+
+[func.nextcloud_configure_application_settings.body.trusted-domains.body.set]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:system:set trusted_domains ${DOMAIN.INDEX} --value=${DOMAIN}
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.trusted-proxy-local]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:system:set trusted_proxies 0 --value=127.0.0.1
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.trusted-proxies]
+op = loop
+from = list:${TRUSTED_PROXIES}
+item = PROXY
+
+[func.nextcloud_configure_application_settings.body.trusted-proxies.body.set]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:system:set trusted_proxies ${PROXY.INDEX} --value=${PROXY}
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.iframe-domains]
+[if:IFRAME_DOMAINS!=]
+op = loop
+from = list:${IFRAME_DOMAINS}
+item = IFRAME_DOMAIN
+
+[func.nextcloud_configure_application_settings.body.iframe-domains.body.debug]
+op = message
+level = debug
+text = Adding '${IFRAME_DOMAIN}' as a source to be able to load iframes
+
+[func.nextcloud_configure_application_settings.body.iframe-domains.body.insert]
+op = exec
+command = sed -i "/protected $$allowedFrameAncestors = \[/a\              '${IFRAME_DOMAIN}'," ${NEXTCLOUD_WEBROOT%/}/lib/public/AppFramework/Http/ContentSecurityPolicy.php
+timeout = 30s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.monitoring-applist]
+[if:MONITORING_APPLICATION_TOKEN!=]
+op = exec
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ app:list
+capture = _nc_applist_monitoring
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.monitoring-token-debug]
+[if:MONITORING_APPLICATION_TOKEN!=]
+[if:_nc_applist_monitoring=*serverinfo*]
+op = message
+level = debug
+text = Setting Application Token for Server Info Application
+
+[func.nextcloud_configure_application_settings.body.monitoring-token]
+[if:MONITORING_APPLICATION_TOKEN!=]
+[if:_nc_applist_monitoring=*serverinfo*]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:app:set serverinfo token --value "${MONITORING_APPLICATION_TOKEN}"
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.admin-members]
+[if:ADMIN_MEMBERS!=]
+op = loop
+from = list:${ADMIN_MEMBERS}
+item = ADMIN_MEMBER
+
+[func.nextcloud_configure_application_settings.body.admin-members.body.add]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ group:adduser admin ${ADMIN_MEMBER}
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.admin-members.body.warn]
+op = message
+level = warn
+text = Added '${ADMIN_MEMBER}' to admin group
+
+[func.nextcloud_configure_application_settings.body.admin-pass-env]
+[if:ADMIN_PASS!=]
+[if:ADMIN_USER!=]
+op = env
+set = OC_PASS=${ADMIN_PASS}
+
+[func.nextcloud_configure_application_settings.body.admin-pass-debug]
+[if:ADMIN_PASS!=]
+[if:ADMIN_USER!=]
+op = message
+level = debug
+text = Resetting Admin Password
+
+[func.nextcloud_configure_application_settings.body.admin-pass-reset]
+[if:ADMIN_PASS!=]
+[if:ADMIN_USER!=]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ user:resetpassword --password-from-env ${ADMIN_USER}
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.server-id]
+[if:SERVER_ID!=]
+op = exec
+quiet = true
+run-as = ${NEXTCLOUD_USER}
+command = php ${NEXTCLOUD_WEBROOT%/}/occ config:system:set server_id --value "${SERVER_ID}" --type=string
+timeout = 120s
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.files-backend-enable-debug]
+[if:ENABLE_FILES_BACKEND=true]
+[if:REDIS_HOST!=]
+op = message
+level = debug
+text = Enabling Hi Performance Files Backend
+
+[func.nextcloud_configure_application_settings.body.files-backend-render]
+[if:ENABLE_FILES_BACKEND=true]
+[if:REDIS_HOST!=]
+op = render_template
+src = /container/data/nginx/sites.available/nextcloud/templates/files_backend.conf
+dest = ${NGINX_CONFIG_PATH%/}/sites.enabled/nextcloud/location/99-files_backend.conf
+vars = FILES_BACKEND_PROTOCOL,FILES_BACKEND_HOST,FILES_BACKEND_PORT
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.files-backend-disable-debug]
+[if:ENABLE_FILES_BACKEND=false]
+op = message
+level = debug
+text = Disabling Hi Performance Files Backend
+
+[func.nextcloud_configure_application_settings.body.files-backend-disable-service]
+[if:ENABLE_FILES_BACKEND=false]
+op = service_stop
+name = 30-nextcloud
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.files-backend-disable-noredis-debug]
+[if:ENABLE_FILES_BACKEND=true]
+[if:REDIS_HOST=]
+op = message
+level = debug
+text = Disabling Hi Performance Files Backend
+
+[func.nextcloud_configure_application_settings.body.files-backend-disable-noredis-service]
+[if:ENABLE_FILES_BACKEND=true]
+[if:REDIS_HOST=]
+op = service_stop
+name = 30-nextcloud
+on-fail = warn
+
+[func.nextcloud_configure_application_settings.body.bashrc]
+op = ensure-lines
+file = /root/.bashrc
+text = occ() {
+match = occ() {
+text =       export oldpwd="$$(pwd)"
+match = occ() {
+text =       cd ${NEXTCLOUD_WEBROOT}
+match = occ() {
+text =       nfx exec as ${NEXTCLOUD_USER} php occ "$$@"
+match = occ() {
+text =       cd "$${oldpwd}"
+match = occ() {
+text = }
+match = occ() {
+on-fail = warn

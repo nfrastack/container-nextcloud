@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[service]
+manifest_version = 1
+command = /opt/notify_push/bin/notify_push
+args = --port ${FILES_BACKEND_PORT} ${CONFIG_FILE} --nextcloud-url http://localhost:${NGINX_LISTEN_PORT}
+user = ${NGINX_USER}
+name = nextcloud-files-backend
+version_from = exec:/opt/notify_push/bin/notify_push --version
+version_match = ([0-9]+\.[0-9]+\.[0-9]+)
+
+[restart]
+restarts = 0
+forever = true
+fatal-exits =
+on-fatal-message = notify_push stopped unexpectedly - check the config and container logs
+
+[log]
+type = ${LOG_TYPE,,}
+prefix = [nextcloud-files]

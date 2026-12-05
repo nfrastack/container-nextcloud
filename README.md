@@ -17,6 +17,7 @@ This repository will build a conatiner image for running [Nextcloud](https://nex
 - [Installation](#installation)
   - [Prebuilt Images](#prebuilt-images)
     - [Multi-Architecture Support](#multi-architecture-support)
+    - [Users and Groups](#users-and-groups)
   - [Quick Start](#quick-start)
   - [Persistent Storage](#persistent-storage)
   - [Environment Variables](#environment-variables)
@@ -25,6 +26,7 @@ This repository will build a conatiner image for running [Nextcloud](https://nex
   - [Shell Access](#shell-access)
 - [Support & Maintenance](#support--maintenance)
 - [References](#references)
+- [Security](#security)
 - [License](#license)
 
 # Prerequisites and Assumptions
@@ -56,14 +58,21 @@ Example:
 
 `docker.io/nfrastack/container-nextcloud:35` or
 
-`ghcr.io/nfrastack/container-nextcloud:35-1.0-php84`
+`ghcr.io/nfrastack/container-nextcloud:35-1.0-php85`
 
 * An optional `tag` may exist that matches the [CHANGELOG](CHANGELOG.md) - These are the safest
 Have a look at the container registries and see what tags are available.
 
 #### Multi-Architecture Support
 
-Images are built for `amd64` by default, with optional support for `arm64` and other architectures.
+Images are built for `amd64` and `arm64`.
+
+#### Rootless Support
+
+Images run rootless two ways: With a user namespace (rootless Podman, Docker userns-remap) everything works as-is. With `--user UID:GID`, use GID `0` (eg `--user $(id -u):0`) so group writable paths stay accessible. User/Group setup is skipped automatically since you are already that UID. See [base image docs](https://github.com/nfrastack/container-base#running-as-rootless) for details.
+
+Running as root (default)? Set `-e CONTAINER_USER_NEXTCLOUD=UID` to match your host UID so bindmounted files come out owned correctly.
+
 
 ### Quick Start
 
@@ -106,26 +115,27 @@ Below is the complete list of available options that can be used to customize yo
 
 * Variables showing an 'x' under the `Advanced` column can only be set if the containers advanced functionality is enabled.
 
-| Parameter                      | Description                                                                                                         | Default            | `_FILE` |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------ | ------- |
-| `ADMIN_USER`                   | Admin user e.g. `admin`                                                                                             |                    | x       |
-| `ADMIN_PASS`                   | Admin pass e.g. `password`                                                                                          |                    | x       |
-| `DOMAIN`                       | The Domain that this is configured for e.g. 'example.org'                                                           |                    |         |
-| `DB_TYPE`                      | Set the DB_TYPE - e.g. `mysql`, `postgres`, `sqlite3`                                                               | `sqlite3`          |         |
-| `DB_HOST`                      | Hostname of DB Server e.g. `nextcloud-db`                                                                           |                    | x       |
-| `DB_NAME`                      | Database name e.g. `nextcloud`                                                                                      |                    | x       |
-| `DB_PORT`                      | Database port e.g. `3306`                                                                                           |                    | x       |
-| `DB_USER`                      | Username for Database e.g. `nextcloud`                                                                              |                    | x       |
-| `DB_PASS`                      | Password for Database e.g. `password`                                                                               |                    | x       |
-| `IFRAME_DOMAINS`               | Comma seperated value of domains/hostnames you want to allow loading the site via an IFrame e.g. `site.example.com` |                    |         |
-| `MONITORING_APPLICATION_TOKEN` | Monitoring Application Token if 'serverinfo' application installed                                                  |                    | x       |
-| `NEXTCLOUD_USER`               | User for accessing and writing Nextcloud Files                                                                      | `${NGINX_USER}`    |         |
-| `NEXTCLOUD_GROUP`              | Group for accessing Nextcloud Files                                                                                 | `${NGINX_GROUP}`   |         |
-| `NEXTCLOUD_WEBROOT`            | Webroot for Nextcloud files                                                                                         | `${NGINX_WEBROOT}` |         |
-| `REDIS_HOST`                   | Redis Hostname for Caching (`ENABLE_CACHE=TRUE`)                                                                    | ``                 |
-| `REDIS_PORT`                   | Redis Port for Caching                                                                                              | `6379`             |
-| `REDIS_DB`                     | Redis Database Number                                                                                               | `0`                |
-| `REDIS_PASS`                   | (optional) Redis Passphrase                                                                                         | ``                 |
+| Parameter                      | Description                                                        | Default            | `_FILE` |
+| ------------------------------ | ------------------------------------------------------------------ | ------------------ | ------- |
+| `ADMIN_USER`                   | Admin user eg `admin`                                              |                    | x       |
+| `ADMIN_PASS`                   | Admin pass eg `password`                                           |                    | x       |
+| `DOMAIN`                       | The Domain that this is configured for eg 'example.org'            |                    |         |
+| `DB_TYPE`                      | Set the DB_TYPE - eg `mysql`, `postgres`, `sqlite3`                | `sqlite3`          |         |
+| `DB_HOST`                      | Hostname of DB Server eg `nextcloud-db`                            |                    | x       |
+| `DB_NAME`                      | Database name eg `nextcloud`                                       |                    | x       |
+| `DB_PORT`                      | Database port eg `3306`                                            |                    | x       |
+| `DB_USER`                      | Username for Database eg `nextcloud`                               |                    | x       |
+| `DB_PASS`                      | Password for Database eg `password`                                |                    | x       |
+| `IFRAME_DOMAINS`               | Comma seperated value of domains/hostnames you want to allow       |                    |         |
+|                                | loading the site via an IFrame eg `site.example.com`               |                    |         |
+| `MONITORING_APPLICATION_TOKEN` | Monitoring Application Token if 'serverinfo' application installed |                    | x       |
+| `NEXTCLOUD_USER`               | User for accessing and writing Nextcloud Files                     | `${NGINX_USER}`    |         |
+| `NEXTCLOUD_GROUP`              | Group for accessing Nextcloud Files                                | `${NGINX_GROUP}`   |         |
+| `NEXTCLOUD_WEBROOT`            | Webroot for Nextcloud files                                        | `${NGINX_WEBROOT}` |         |
+| `REDIS_HOST`                   | Redis Hostname for Caching (`ENABLE_CACHE=TRUE`)                   | ``                 |         |
+| `REDIS_PORT`                   | Redis Port for Caching                                             | `6379`             |         |
+| `REDIS_DB`                     | Redis Database Number                                              | `0`                |         |
+| `REDIS_PASS`                   | (optional) Redis Passphrase                                        | ``                 |         |
 
 
 This image automatically configures nextcloud with the following options as defined in [config.sample.php](https://github.com/nextcloud/server/blob/master/config/config.sample.php).
@@ -181,7 +191,7 @@ This image automatically configures nextcloud with the following options as defi
 | `OVERWRITE_PROTOCOL`               | Override the Protocol if behind proxy               | `overwriteprotocol`                         | ``                 |
 | `PREVIEW_MAX_X`                    | Maximum Pixels for Previews (X)                     | `preview_max_x`                             | `200`              |
 | `PREVIEW_MAX_Y`                    | Maximum Pixels for Previews (Y)                     | `preview_max_y`                             | `200`              |
-| `SERVER_ID`                        | Server ID                                |                                             |
+| `SERVER_ID`                        | Server ID                                           |                                             |
 | `SHARE_FOLDER`                     | Change root path of all shares to users             |                                             | `/`                |
 | `SHARING_ENABLE_ACCEPT`            | Enable Sharing Acceptance features                  |                                             | `FALSE`            |
 | `SHARING_ENABLE_MAIL`              | Enable Sharing Mail Notification                    |                                             | `TRUE`             |
@@ -205,6 +215,23 @@ This image automatically configures nextcloud with the following options as defi
 
 
 * * *
+## Users and Groups
+
+The container supports remapping the internal users and groups through environment variables.
+
+| Parameter                   | Description                                     | Default          |
+| --------------------------- | ----------------------------------------------- | ---------------- |
+| `CONTAINER_USER_NEXTCLOUD`  | UID for the Nextcloud user (`nextcloud`)        | `1000`           |
+| `CONTAINER_GROUP_NEXTCLOUD` | GID for the Nextcloud group (`nextcloud`)       | `1000`           |
+| `CONTAINER_USER_NGINX`      | UID for the Nginx/PHP-FPM user (`nginx`)        | `1000`           |
+| `CONTAINER_GROUP_NGINX`     | GID for the Nginx/PHP-FPM group (`www-data`)    | `33`             |
+| `NEXTCLOUD_USER`            | User for accessing and writing Nextcloud Files  | `${NGINX_USER}`  |
+| `NEXTCLOUD_GROUP`           | Group for accessing and writing Nextcloud Files | `${NGINX_GROUP}` |
+| `NEXTCLOUD_UID`             | Override the UID of `NEXTCLOUD_USER`            | `1000`           |
+| `NEXTCLOUD_GID`             | Override the GID of `NEXTCLOUD_GROUP`           | `1000`           |
+
+When running as root (default), set `-e CONTAINER_USER_NEXTCLOUD=UID` (or `NEXTCLOUD_UID`) to match your host UID so bindmounted files come out owned correctly.
+
 ## Maintenance
 
 ### Shell Access
@@ -228,6 +255,10 @@ Once inside, you can execute the `occ` command from anywhere and it will operate
 ## References
 
 * https://nextcloud.com
+
+## Security
+
+Do not report security issues in the public issue tracker. See [SECURITY.md](SECURITY.md) for the private reporting channels, what is in scope, and our disclosure policy.
 
 ## License
 
